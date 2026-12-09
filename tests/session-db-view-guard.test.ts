@@ -123,7 +123,14 @@ describe("state.db view guard (CVE-2026-119371 mitigation)", () => {
     // chain need not reach the ~175k crash threshold: the contract under
     // test is refusal of any view before attacker SQL is ever prepared.
     const collateChain = "COLLATE NOCASE ".repeat(2000);
-    db.exec(`CREATE VIEW sessions AS SELECT 'x' ${collateChain}`);
+    // Newer bundled SQLite rejects this chain at CREATE time, so write the
+    // stored definition directly to keep modelling a pre-existing hostile file.
+    db.unsafeMode(true);
+    db.pragma("writable_schema = ON");
+    db.prepare(
+      "INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('view', 'sessions', 'sessions', 0, ?)",
+    ).run(`CREATE VIEW sessions AS SELECT 'x' ${collateChain}`);
+    db.pragma("writable_schema = OFF");
     db.close();
     expect(openSessionDb(dbPath)).toBeNull();
     // The downstream read path degrades to empty rather than preparing the
